@@ -1,0 +1,114 @@
+# ============================================================
+# fullstack-deploy —— 三层应用全栈编排
+#
+# 起停：
+#   cp .env.example .env       # 第一次
+#   docker compose up -d
+#   docker compose ps
+#   docker compose down        # 停（保留数据卷）
+#   docker compose down -v     # 停并删数据（谨慎）
+#
+# 网络分三张，按"谁能看见谁"划：
+#   frontend  : nginx <-> flask / tomcat
+#   backend   : flask / tomcat <-> mysql / redis
+#   monitoring: prometheus <-> exporters / grafana
+# 这样 mysql 即使在同一个 compose 里，也和 nginx 互不可见。
+# ============================================================
+name: fullstack
+
+# 日志统一限流：不加 max-size，json-file 会无限长，几个月后磁盘满
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  # ----------------------------------------------------------
+  # 数据层：MySQL
+  # 不发布 3306 到宿主机 —— 本机已经有一个 systemd 的 MySQL 占着 3306
+  # 需要从宿主机连，用 .env 里的 MYSQL_PORT（默认 3307）
+  # ----------------------------------------------------------
+  mysql:
+    image: mysql:8.0
+    container_name: fs-mysql
+    restart: unless-stopped
+    ports:
+      - "${MYSQL_PORT}:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      # 下面两个给 mysql/init/02-privilege.sh 用：建只读备份账号和监控账号
+      MYSQL_BACKUP_PASSWORD: ${MYSQL_BACKUP_PASSWORD}
+      MYSQL_EXPORTER_PASSWORD: ${MYSQL_EXPORTER_PASSWORD}
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --innodb-buffer-pool-size=64M
+      - --max-connections=100
+      - --slow-query-log=1
+      - --long-query-time=1
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./mysql/init:/docker-entrypoint-initdb.d:ro
+      - /etc/localtime:/etc/localtime:ro
+    networks:
+      - backend
+    healthcheck:
+      # $$ 是 compose 的转义，最终传给容器的是 $MYSQL_ROOT_PASSWORD
+      #
+      # 这里不用 mysqladmin ping：
+      #   mysqladmin ping 的语义是"服务器有没有回应我"，
+      #   密码错了、没带密码、甚至账号不存在，它照样返回 0。
+      #   实测：mysqladmin ping -uroot -pWRONG --silent 退出码 = 0。
+      #   也就是说拿它当 healthcheck，密码写错时容器仍然显示 healthy，
+      #   而 flask 连不上库 —— 排查方向会被彻底带偏。
+      # 真跑一条 SELECT 1，才同时验证了"进程在"和"认证通"。
+      test: ["CMD-SHELL", "mysql -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" -e 'SELECT 1' >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    logging: *default-logging
+
+  # ----------------------------------------------------------
+  # 数据层：Redis
+  # ----------------------------------------------------------
+  redis:
+    image: redis:latest
+    container_name: fs-redis
+    restart: unless-stopped
+    ports:
+      - "${REDIS_PORT}:6379"
+    # requirepass 不能写在 redis.conf 里靠环境变量替换，所以用命令行覆盖
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf", "--requirepass", "${REDIS_PASSWORD}"]
+    volumes:
+      - ./redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+      - redis-data:/data
+      - /etc/localtime:/etc/localtime:ro
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    logging: *default-logging
+
+networks:
+  frontend:
+    driver: bridge
+  backend:
+    driver: bridge
+  monitoring:
+    driver: bridge
+
+volumes:
+  mysql-data:
+  redis-data:

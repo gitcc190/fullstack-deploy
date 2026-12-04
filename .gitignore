@@ -1,0 +1,25 @@
+# ----密钥与本地配置----
+.env
+*.env
+!.env.example
+
+# ---- 备份与日志 ----
+backups/
+*.log
+*.sql
+*.sql.gz
+
+# ---- 构建产物 ----
+ROOT.war
+*.war
+__pycache__/
+*.py[cod]
+
+# ---- 编辑器 ----
+.idea/
+.vscode/
+*.swap
+.DS_Store
+
+# ---- 例外：初始化SQL必须进仓库 ----
+!mysql/init/*.sql
