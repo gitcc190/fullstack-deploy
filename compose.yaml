@@ -24,6 +24,46 @@ x-logging: &default-logging
     max-file: "3"
 
 services:
+  # -------------------------------------------------------------
+  # 应用层 A：Flask，负责页面与API
+  # -------------------------------------------------------------
+  flask:
+    build:
+      context: ./app-flask
+    image: fullstack/flask-app:1.0
+    container_name: fs-flask
+    restart: unless-stopped
+    ports:
+      - "5001:5000"
+    environment:
+      APP_NAME: flask
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_NAME: ${MYSQL_DATABASE}
+      DB_USER: ${MYSQL_USER}
+      DB_PASSWORD: ${MYSQL_PASSWORD}
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      CACHE_TTL: "60"
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - frontend
+      - backend
+    healthcheck:
+      # /healthz 只验进程活着，不依赖数据库，否则DB没起来nginx永远起不来
+      test: ["CMD","python","-c","import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:5000/healthz',timeout=3).status==200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging: *default-logging
   # ----------------------------------------------------------
   # 数据层：MySQL
   # 不发布 3306 到宿主机 —— 本机已经有一个 systemd 的 MySQL 占着 3306
