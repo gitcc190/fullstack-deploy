@@ -52,4 +52,4 @@ INSERT INTO items (name, category, price, stock) VALUES
   ('USB 分线器', '配件',   45.00, 500);
 
 # 中文能否正确写入，是 utf8mb4 是否生效的直接证据
-SELECT id,name,catagory,price,stock from items;
+SELECT id, name, category, price, stock FROM items;
