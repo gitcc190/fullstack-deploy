@@ -25,6 +25,34 @@ x-logging: &default-logging
 
 services:
   # -------------------------------------------------------------
+  # 接入层：静态资源 + 反向代理 + 双后端负载均衡
+  # -------------------------------------------------------------
+  nginx:
+    image: nginx:latest
+    container_name: fs-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./nginx/static:/usr/share/nginx/html/static:ro
+      - /etc/localtime:/etc/localtime:ro
+    depends_on:
+      flask:
+        condition: service_healthy
+      tomcat:
+        condition: service_started
+    networks:
+      - frontend
+    healthcheck:
+      # nginx 镜像没有 curl 也没有 wget，用 bash 的 /dev/tcp 探端口，零依赖
+      test: ["CMD","bash","-c","exec 3<>/dev/tcp/127.0.0.1/80"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    logging: *default-logging
+  # -------------------------------------------------------------
   # 应用层 A：Flask，负责页面与API
   # -------------------------------------------------------------
   flask:
@@ -33,8 +61,6 @@ services:
     image: fullstack/flask-app:1.0
     container_name: fs-flask
     restart: unless-stopped
-    ports:
-      - "5001:5000"
     environment:
       APP_NAME: flask
       DB_HOST: mysql
@@ -63,6 +89,23 @@ services:
       timeout: 5s
       retries: 3
       start_period: 20s
+    logging: *default-logging
+  # ----------------------------------------------------------
+  # 应用层 B：tomcat,异构后端，演示“与应用无关的负载均衡”
+  # ----------------------------------------------------------
+  tomcat:
+    build:
+      context: ./app-tomcat
+    image: fullstack/tomcat-app:1.0
+    container_name: fs-tomcat
+    restart: unless-stopped
+    environment:
+      APP_NAME: tomcat
+      JAVA_OPTS: "-Xms128m -Xmx256m -Dfile.encoding=UTF-8 -Duser.timezone=Asia/Shanghai"
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+    networks:
+      - frontend
     logging: *default-logging
   # ----------------------------------------------------------
   # 数据层：MySQL
