@@ -1,0 +1,99 @@
+# ============================================================
+# 告警规则
+# 每条规则都问三个问题：什么条件、持续多久、真出事了该干什么
+# for 的意义：避免抖动。CPU 瞬时冲到 90% 不值得叫醒人，
+#             持续 2 分钟才说明有问题。
+# ============================================================
+groups:
+  - name: availability
+    rules:
+      # 目标抓不到 —— 最基础的告警，任何服务都该有
+      - alert: InstanceDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} 的实例 {{ $labels.instance }} 已下线"
+          description: "Prometheus 连续 1 分钟抓不到该目标的 /metrics。先看容器是否在跑：docker compose ps"
+
+      # 应用接口不可用（容器活着但自己报不健康）
+      - alert: AppDependencyDown
+        expr: app_dependency_up == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "应用依赖 {{ $labels.dependency }} 不可用"
+          description: "Flask 报告 {{ $labels.dependency }} 连不上，接口会返回 503"
+
+  - name: resource
+    rules:
+      # 宿主机 CPU 使用率超过 80%，持续 2 分钟
+      - alert: HighCpuUsage
+        expr: 100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[2m])) * 100) > 80
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "CPU 使用率 {{ $value | printf \"%.1f\" }}% 超过 80%"
+          description: "在宿主机执行 top -b -n1 | head -20 看是哪个进程"
+
+      # 内存使用率超过 85%
+      - alert: HighMemoryUsage
+        expr: (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100 > 85
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "内存使用率 {{ $value | printf \"%.1f\" }}% 超过 85%"
+          description: "用 docker stats --no-stream 看是哪个容器吃内存，注意 Tomcat 的 -Xmx 是否设得过大"
+
+      # 任一真实文件系统剩余不足 15%
+      - alert: DiskWillFull
+        expr: |
+          (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs"}
+           / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs"}) * 100 < 15
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "挂载点 {{ $labels.mountpoint }} 剩余空间不足 15%"
+          description: "du -x -h --max-depth=1 {{ $labels.mountpoint }} | sort -rh | head -10 找大目录"
+
+  - name: database
+    rules:
+      # 连接数接近上限（max-connections=100）
+      - alert: MysqlTooManyConnections
+        expr: mysql_global_status_threads_connected > 50
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "MySQL 连接数 {{ $value }} 超过 50"
+          description: "SHOW PROCESSLIST 看是否有连接堆积，注意应用侧是否漏了连接关闭"
+
+      # 慢查询激增
+      - alert: MysqlSlowQueries
+        expr: rate(mysql_global_status_slow_queries[5m]) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "MySQL 每秒慢查询超过 1 条"
+          description: "查 slow log：docker compose exec mysql tail -50 /var/lib/mysql/*slow.log"
+
+  - name: application
+    rules:
+      # 缓存命中率过低：说明缓存没起作用，或者 TTL 设得太短
+      - alert: LowCacheHitRate
+        expr: |
+          (rate(app_cache_hit_total[5m])
+           / (rate(app_cache_hit_total[5m]) + rate(app_cache_miss_total[5m]))) < 0.5
+          and (rate(app_cache_hit_total[5m]) + rate(app_cache_miss_total[5m])) > 0.05
+        for: 10m
+        labels:
+          severity: info
+        annotations:
+          summary: "缓存命中率低于 50%"
+          description: "检查 Redis 是否正常、CACHE_TTL 是否过短、缓存 key 是否被频繁淘汰"

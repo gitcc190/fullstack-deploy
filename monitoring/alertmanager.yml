@@ -1,0 +1,23 @@
+# ============================================================
+# Alertmanager 配置
+# 演示用：所有告警都推给 compose 里的 alert-receiver（scripts/webhook_receiver.py）
+# 生产上这里通常接钉钉 / 企业微信 / 飞书 / PagerDuty
+# ============================================================
+global:
+  resolve_timeout: 5m
+
+route:
+  # 按告警名分组：同一类告警合并成一条通知，避免一次故障刷到50条消息
+  group_by: ["alertname","instance"]
+  group_wait: 10s              # 第一次触发后等 10 秒，把同批告警攒一起发
+  group_interval: 30s          # 同一组有新告警时，至少隔 30 秒再发
+  repeat_interval: 1h          # 一直没有恢复就每小时提醒一次
+  receiver: webhook
+
+receivers:
+  - name: webhook
+    webhook_configs:
+      # 直接写服务名：接收端和 alertmanager 在同一张 monitoring 网络里
+      # 不写host.docker.internal -- 依赖宿主机网关，跨版本行为不一致
+      - url: "http://alert-receiver:9999/alerts"
+        send_resolved: true    # 恢复时也发一条，否则不知道什么时候好的
