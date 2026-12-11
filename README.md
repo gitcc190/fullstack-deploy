@@ -301,4 +301,4 @@ fullstack-deploy/
 
 ## License
 
-LICENSE 待补充（MIT）。
+MIT License，见 [LICENSE](LICENSE)。
