@@ -102,6 +102,21 @@ sudo dnf install -y docker docker-compose-plugin
 
 首次启动要从 Docker Hub 拉取 mysql、redis、nginx、prometheus 等官方镜像。国内网络拉取慢或超时的话，给 Docker 配置镜像加速器（在 `/etc/docker/daemon.json` 里加 `registry-mirrors`，重启 docker 服务）。项目本身是纯本地的，启动后不依赖外网。
 
+### 项目环境与验证平台
+
+本项目在各主流平台都能跑，命令统一用 `docker compose`（v2 插件写法）。已在以下环境验证：
+
+| 平台 | Docker / Compose | 说明 |
+|---|---|---|
+| Linux（Ubuntu/Debian/Kali） | Docker 28.x + Compose v2 | 主验证环境；Compose 需单独安装，见上文 |
+| Windows 11 | Docker Desktop + WSL2 | 在 WSL2 终端里执行命令 |
+| macOS | Docker Desktop | 自带 Compose 插件 |
+
+关于操作系统的两点提醒：
+
+- **命令写法**：环境准备里的验证命令(`docker compose version`)必须能输出版本号。若报 `unknown shorthand flag: 'd' in -d`，是没装 Compose 插件，不是系统差异，按上文补装即可。
+- **`.env` 配置文件**：从模板复制后要用 `docker compose config` 验证一下能否正常解析；若报 `unexpected character "$" in variable name`，说明 `.env` 里有非 `#` 开头的注释行，把那一行改成 `#` 开头（仓库模板已修正）。
+
 ## 从克隆到使用
 
 ### 第 1 步：克隆仓库
