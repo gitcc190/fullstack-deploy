@@ -60,10 +60,47 @@
 
 ## 环境与前置条件
 
-- Docker 20+ 与 Docker Compose v2（命令是 `docker compose`，中间是空格，不是老版 `docker-compose`）
-- 宿主机空闲端口：80、5001、3307、6380、3000、9090、9093、9999（详见端口表）
-- 约 1GB 可用磁盘（Tomcat 镜像约 700MB）
-- Linux / macOS 可直接跑；Windows 建议在 WSL2 里跑（路径与权限问题最少）
+本项目用 Docker Compose 编排，所有依赖都封装在镜像里，**宿主机只需装 Docker 和 Compose 两样**，不需要单独装 Python、Java、MySQL、Redis、Prometheus。
+
+### 需要安装的两个组件
+
+| 组件 | 最低版本 | 作用 | 验证命令 |
+|---|---|---|---|
+| Docker Engine | 20.10+ | 运行容器的引擎 | `docker --version` |
+| Docker Compose | v2（插件形式） | 按 `compose.yaml` 编排 11 个容器 | `docker compose version` |
+
+注意 Docker 和 Compose 是**两个独立的组件**，装了 Docker 不代表有 Compose。项目的命令统一用新版 `docker compose`（中间是空格），不是老版 `docker-compose`（带横杠）。可以先跑上面的两个验证命令，都能输出版本号才算环境就绪。
+
+### 分平台安装
+
+**Windows / macOS**
+
+装 [Docker Desktop](https://www.docker.com/products/docker-desktop/)，它自带 Docker Engine 和 Compose 插件，一次装齐。Windows 上建议在 WSL2 后端里跑本项目（路径与权限问题最少），装完在 WSL2 终端里验证上面两条命令。
+
+**Linux**
+
+先按 [Docker 官方安装文档](https://docs.docker.com/engine/install/) 装 Docker Engine，再单独装 Compose 插件。多数发行版软件源里都有 Compose v2：
+
+```bash
+# Debian / Ubuntu（Kali 同属 Debian 系）
+sudo apt update
+sudo apt install -y docker.io docker-compose-v2
+
+# RHEL / CentOS / Fedora
+sudo dnf install -y docker docker-compose-plugin
+```
+
+装完务必用 `docker compose version` 验证——**只装 `docker.io` 而没有 compose 插件**是最常见的缺项，表现为执行 `docker compose up` 时报错（见[排障速查](#排障速查)）。如果软件源里找不到 `docker-compose-v2` 包，按 [Compose 官方安装文档](https://docs.docker.com/compose/install/linux/) 直接下载二进制到 `/usr/local/lib/docker/cli-plugins/` 即可。
+
+### 硬件与端口要求
+
+- 内存：建议 4GB 以上（11 个容器同时跑，Tomcat + Redis 较吃内存）
+- 磁盘：约 1GB 可用空间（Tomcat 镜像约 700MB）
+- 空闲端口：80、5001、3307、6380、3000、9090、9093、9999（详见[端口表](#访问入口与端口表)）。用 `ss -tlnp | grep -E ':(80|3307|6380|3000|9090|9093|9999)\b'` 提前查占用。
+
+### 网络要求
+
+首次启动要从 Docker Hub 拉取 mysql、redis、nginx、prometheus 等官方镜像。国内网络拉取慢或超时的话，给 Docker 配置镜像加速器（在 `/etc/docker/daemon.json` 里加 `registry-mirrors`，重启 docker 服务）。项目本身是纯本地的，启动后不依赖外网。
 
 ## 从克隆到使用
 
@@ -242,6 +279,9 @@ docker compose ps                 # 看容器状态
 
 | 现象 | 排查方向 |
 |---|---|
+| clone 时提示 `Invalid username or token` | 先确认仓库名是 `fullstack-deploy`（不是 `fullstack`）。仓库是公开的，正确地址无需账号密码；GitHub 已禁用账号密码认证，私有仓库要用 PAT 或 SSH key |
+| `unknown shorthand flag: 'd' in -d` | `docker` 没识别 `compose` 子命令，即没装 Compose 插件。用 `docker compose version` 验证，按[分平台安装](#分平台安装)补装；临时可用老版 `docker-compose -f compose.yaml up -d` |
+| 装 Compose 时连不上 github.com | 国内网络常见。优先用软件源 `apt install docker-compose-v2`；源里没有再试镜像站，或从能联网的机器下载二进制传过去 |
 | 容器 `Restarting` | `docker compose logs <服务名>` 看日志，常见是配置文件语法错、缩进错、路径挂错 |
 | `undefined volume xxx` | compose 顶层 `volumes:` 缺声明，补上命名卷 |
 | nginx `expecting "}"` / `location directive not allowed here` | `nginx/conf.d/app.conf` 语法错，重点查括号与 location 位置 |
