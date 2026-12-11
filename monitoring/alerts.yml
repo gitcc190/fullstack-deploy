@@ -26,6 +26,14 @@ groups:
         annotations:
           summary: "应用依赖 {{ $labels.dependency }} 不可用"
           description: "Flask 报告 {{ $labels.dependency }} 连不上，接口会返回 503"
+      - alert: MysqlDown
+        expr: mysql_up == 0
+        for: 1m
+        labels:
+          serverity: critical
+        annotations:
+          summary: "MySQL实例不可达 （{{$labels.instance}}）"
+          description: "mysqld-exporter连续一分钟抓不到MYSQL，检查容器状态与网络。" 
 
   - name: resource
     rules:
